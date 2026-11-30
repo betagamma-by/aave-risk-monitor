@@ -14,6 +14,12 @@ def load_with_fallback(load_live, load_snapshot, top_reserves, borrowers_per_res
     except Exception as live_error:
         from data_integrity_errors import DataIntegrityError
 
+        print(
+            "LIVE_FETCH_FAILURE:",
+            type(live_error).__name__,
+            flush=True,
+        )
+
         # Never replace a failed integrity check with unverified data.
         if isinstance(live_error, DataIntegrityError):
             raise
