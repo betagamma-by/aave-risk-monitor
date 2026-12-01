@@ -25,39 +25,84 @@ def main():
 
     # Record source metadata before fetching. These are observations, not a
     # guarantee that every input was read at the same block.
-    graph_start = d._gql("{ _meta { block { number } hasIndexingErrors } }")["_meta"]
-    if graph_start["hasIndexingErrors"]:
-        raise RuntimeError("Subgraph reports indexing errors; snapshot aborted")
+    from snapshot_context import select_snapshot_context
 
-    w3 = Web3(Web3.HTTPProvider(os.environ["ETH_RPC_URL"], request_kwargs={"timeout": 20}))
-    chain_start = w3.eth.block_number
+    graph_start = d._gql(
+        "{ _meta { block { number } hasIndexingErrors } }"
+    )["_meta"]
+
+    w3 = Web3(Web3.HTTPProvider(
+        os.environ["ETH_RPC_URL"],
+        request_kwargs={"timeout": 20},
+    ))
+
+    if w3.eth.chain_id != 1:
+        raise RuntimeError("Expected Ethereum mainnet")
+
+    context = select_snapshot_context(graph_start, w3)
+    snapshot_block = context["snapshot_block"]
+    snapshot_timestamp = context["snapshot_timestamp"]
+    chain_start = context["chain_block"]
     started_at = utc_now()
 
-    raw = d.fetch_raw_positions(TOP_RESERVES, BORROWERS_PER_RESERVE)
+    raw = d.fetch_raw_positions(
+        TOP_RESERVES,
+        BORROWERS_PER_RESERVE,
+        block_identifier=snapshot_block,
+    )
+
     if raw.empty:
-        raise RuntimeError("No positions returned; refusing to save empty snapshot")
-    prices, price_source = d.build_prices(raw)
+        raise RuntimeError("No positions returned; refusing empty snapshot")
+
+    prices, price_source = d.build_prices(
+        raw,
+        block_identifier=snapshot_block,
+    )
+
     if price_source != "aave-oracle":
-        raise RuntimeError(f"Unexpected pricing source: {price_source}")
-    positions, stats = d.compute_positions(raw, prices, accrue=True)
+        raise RuntimeError("Unexpected pricing source")
+
+    prepared = d.prepare_balances(
+        raw.copy(deep=True),
+        now_ts=snapshot_timestamp,
+        block_identifier=snapshot_block,
+    )
+
+    positions, stats = d.compute_positions(
+        prepared,
+        prices,
+        accrue=False,
+    )
+
     if positions.empty:
-        raise RuntimeError("No analyzed positions; refusing to save empty snapshot")
-    if stats["wallets_fetched"] != (len(positions)
-            + stats["excluded_unpriced_collateral"]
-            + stats["excluded_unpriced_debt"]
-            + stats["dropped_debt_under_100"]):
+        raise RuntimeError("No analyzed positions; refusing empty snapshot")
+
+    if stats["wallets_fetched"] != (
+        len(positions)
+        + stats["excluded_unpriced_collateral"]
+        + stats["excluded_unpriced_debt"]
+        + stats["dropped_debt_under_100"]
+    ):
         raise RuntimeError("Wallet accounting mismatch; snapshot aborted")
 
-    graph_end = d._gql("{ _meta { block { number } hasIndexingErrors } }")["_meta"]
+    graph_end = d._gql(
+        "{ _meta { block { number } hasIndexingErrors } }"
+    )["_meta"]
+
     if graph_end["hasIndexingErrors"]:
-        raise RuntimeError("Subgraph reports indexing errors after fetch; snapshot aborted")
+        raise RuntimeError("Subgraph reports indexing errors after fetch")
+
     chain_end = w3.eth.block_number
     finished_at = utc_now()
 
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     metadata = {
         "schema_version": 1,
-        "methodology": "phase2-fixes-gho-onchain-override",
+        "methodology": "f22-block-pinned-v1",
+        "snapshot_block": snapshot_block,
+        "snapshot_timestamp": snapshot_timestamp,
+        "positions_block_pinned": True,
+        "historical_debt_verified": True,
         "git_commit": commit,
         "started_utc": started_at,
         "completed_utc": finished_at,
@@ -70,7 +115,12 @@ def main():
         "ethereum_head_after": int(chain_end),
         "wallet_stats": stats,
         "positions_saved": len(positions),
-        "note": "Source reads are not all pinned to one block. Historical research requires this caveat.",
+        "note": (
+            "Borrower balances, Oracle prices, and historical debt "
+            "and collateral verification use the selected Ethereum block. "
+            "Snapshot collection is not an independent verification "
+            "of every computed borrower Health Factor."
+        ),
     }
 
     ROOT.mkdir(exist_ok=True)
