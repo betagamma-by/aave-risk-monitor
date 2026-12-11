@@ -67,58 +67,7 @@ jobs:
           mkdir -p "$DATA_DIR/snapshots"
           cp -R snapshots/* "$DATA_DIR/snapshots/"
 
-          DATA_DIR="$DATA_DIR" python - <<'PY'
-          from datetime import datetime, timedelta, timezone
-          from pathlib import Path
-          import json
-          import os
-          import shutil
-
-          root = Path(os.environ["DATA_DIR"]) / "snapshots"
-          cutoff = datetime.now(timezone.utc) - timedelta(days=30)
-          valid = []
-
-          for folder in root.iterdir():
-              if not folder.is_dir() or folder.name.startswith("."):
-                  continue
-
-              try:
-                  meta = json.loads((folder / "metadata.json").read_text())
-                  date = datetime.fromisoformat(
-                      meta["completed_utc"].replace("Z", "+00:00")
-                  )
-
-                  required = (
-                      "raw_positions.parquet",
-                      "computed_positions.parquet",
-                      "prices.json",
-                      "metadata.json",
-                  )
-
-                  if not all((folder / name).exists() for name in required):
-                      raise ValueError("Incomplete snapshot")
-
-                  valid.append((date, folder))
-
-              except (OSError, ValueError, KeyError):
-                  continue
-
-          if not valid:
-              raise RuntimeError("No valid snapshots available")
-
-          latest = max(valid, key=lambda item: item[0])[1]
-
-          for date, folder in valid:
-              if date < cutoff and folder != latest:
-                  shutil.rmtree(folder)
-
-          data_dir = Path(os.environ["DATA_DIR"])
-          (data_dir / "latest.json").write_text(
-              json.dumps({"snapshot": latest.name}, indent=2) + "\n"
-          )
-
-          print("Latest valid snapshot:", latest.name)
-          PY
+          python snapshot_retention.py "$DATA_DIR"
 
           git -C "$DATA_DIR" add -A
 
