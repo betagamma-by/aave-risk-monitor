@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "methodology": "f22-block-pinned-v1",
+  "snapshot_block": 26612800,
+  "snapshot_timestamp": 1797062219,
+  "positions_block_pinned": true,
+  "historical_debt_verified": true,
+  "git_commit": "64e43ef53a5aa18ccf990c0a860f1dc1a80c664d",
+  "started_utc": "2026-12-12T07:57:07+00:00",
+  "completed_utc": "2026-12-12T07:58:06+00:00",
+  "top_reserves": 8,
+  "borrowers_per_reserve": 60,
+  "price_source": "aave-oracle",
+  "graph_block_before": 26612800,
+  "graph_block_after": 26612805,
+  "ethereum_head_before": 26612800,
+  "ethereum_head_after": 26612805,
+  "wallet_stats": {
+    "wallets_fetched": 462,
+    "wallets_in_emode": 80,
+    "excluded_unpriced_collateral": 0,
+    "excluded_unpriced_debt": 0,
+    "dropped_debt_under_100": 0
+  },
+  "positions_saved": 462,
+  "note": "Borrower balances, Oracle prices, and historical debt and collateral verification use the selected Ethereum block. Snapshot collection is not an independent verification of every computed borrower Health Factor."
+}
